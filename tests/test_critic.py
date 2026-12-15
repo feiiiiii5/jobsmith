@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from app.agents import critic as critic_mod
@@ -118,3 +120,67 @@ def test_quality_review_receives_the_same_candidate_basis_as_cover_generation(mo
         assert "Maintained batch pipelines" in prompts[stage]["human"]
         assert "unrelated raw resume text" not in prompts[stage]["human"]
     assert "嚴禁捏造" in prompts["cover"]["system"]
+
+
+@pytest.mark.parametrize(
+    ("use_resume", "use_cover", "use_interview", "sparse", "ranked", "excerpt"),
+    [
+        (True, True, False, True, True, True),
+        (True, False, True, True, True, True),
+        (False, True, True, True, False, True),
+        (True, False, False, True, True, False),
+        (True, True, False, False, True, False),
+    ],
+)
+def test_sparse_critic_evidence_matches_selected_writers(
+    monkeypatch, use_resume, use_cover, use_interview, sparse, ranked, excerpt,
+):
+    from app.models import Profile
+
+    job, resume, cover, kit = _artifacts()
+    job.required_skills = ["Python"]
+    workshop = "Mentored a community weaving workshop"
+    role = "Maintained Python services in 2025"
+    raw_text = "\n".join([workshop, role, "background " * 450, "outside excerpt"])
+    profile = Profile(
+        name="Synthetic Applicant",
+        skills=[] if sparse else ["Python"],
+        raw_text=raw_text,
+    )
+    seen = {}
+
+    class CaptureLLM:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, messages):
+            seen["human"] = dict(messages)["human"]
+            return CritiqueReport(
+                resume_score=90,
+                cover_letter_score=90,
+                interview_score=90,
+                overall_pass=True,
+            )
+
+    monkeypatch.setattr(critic_mod, "get_llm", lambda tier: CaptureLLM())
+    critic_mod.critique_package(
+        job,
+        resume=resume if use_resume else None,
+        cover_letter=cover if use_cover else None,
+        interview_kit=kit if use_interview else None,
+        profile=profile,
+    )
+
+    background = seen["human"].split("【求職者背景】\n", 1)[1].split("\n\n", 1)[0]
+    evidence = json.loads(background)
+    assert "raw_text" not in evidence
+    assert "outside excerpt" not in background
+    if ranked:
+        assert evidence["relevant_resume_evidence"] == role
+    else:
+        assert "relevant_resume_evidence" not in evidence
+    if excerpt:
+        assert evidence["resume_excerpt"] == raw_text[:4000]
+        assert workshop in evidence["resume_excerpt"]
+    else:
+        assert "resume_excerpt" not in evidence

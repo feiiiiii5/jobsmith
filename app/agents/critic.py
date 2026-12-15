@@ -36,7 +36,12 @@ def critique_package(
     llm = get_llm("deep").with_structured_output(CritiqueReport)
     sections = [f"【職缺】\n{job.model_dump_json(indent=2)}"]
     if profile is not None:
-        evidence = profile_prompt_json(profile, job=job, include_relevant_raw=resume is not None)
+        evidence = profile_prompt_json(
+            profile,
+            job=job,
+            include_relevant_raw=resume is not None,
+            keep_sparse_excerpt=cover_letter is not None or interview_kit is not None,
+        )
         sections.append(f"【求職者背景】\n{evidence}")
     if resume is not None:
         sections.append(f"【客製履歷】\n{resume.model_dump_json(indent=2)}")

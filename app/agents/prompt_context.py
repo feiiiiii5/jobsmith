@@ -96,17 +96,23 @@ def profile_prompt_json(
     *,
     job: ParsedJob | None = None,
     include_relevant_raw: bool = False,
+    keep_sparse_excerpt: bool = False,
 ) -> str:
     """輸出 prompt 用精簡 Profile JSON。
 
     正常情況排除 raw_text 與內部降級旗標；履歷客製只附 JD 相關證據。若結構化解析幾乎
-    沒有內容，才附一小段原文後備，避免降級 Profile 完全失去求職者資訊。
+    沒有內容，才附一小段原文後備；審查多種文件時可同時保留兩種撰稿證據。
     """
     data = profile.model_dump(exclude={"raw_text", "parse_degraded"}, exclude_none=True)
     if include_relevant_raw and job is not None and profile.raw_text:
         evidence = relevant_resume_evidence(profile.raw_text, job)
         if evidence:
             data["relevant_resume_evidence"] = evidence
-    elif not profile.skills and not profile.experiences and profile.raw_text:
+    if (
+        (keep_sparse_excerpt or not include_relevant_raw or job is None)
+        and not profile.skills
+        and not profile.experiences
+        and profile.raw_text
+    ):
         data["resume_excerpt"] = profile.raw_text.strip()[:_MAX_FALLBACK_CHARS]
     return json.dumps(data, ensure_ascii=False, indent=2)
